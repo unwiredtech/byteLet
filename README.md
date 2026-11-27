@@ -10,6 +10,7 @@ It works on macOS, Windows, and Linux.
 - **Hibernate before holidays.** It burns stored fat while it sleeps, like a bear.
 - **Pet it.** Click it for stats and affection. Drag it around.
 - **Make your own.** Use *New pet* (Claude draws one) or *Import* (a `pet.json` pack or a PNG sprite sheet).
+- **Private by design.** Everything stays on your machine. Only pet-art requests go to Claude, through your own Claude Code login. See [PRIVACY.md](PRIVACY.md).
 
 ## Run it (first time)
 
