@@ -1,0 +1,20 @@
+{
+  "name": "codepet",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test --experimental-strip-types --no-warnings core/**/*.test.ts",
+    "dev": "vite ui",
+    "build": "vite build ui --outDir ../dist --emptyOutDir",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "typescript": "^5",
+    "vite": "^6"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2"
+  }
+}
