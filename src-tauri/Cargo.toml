@@ -1,5 +1,5 @@
 [package]
-name = "codepet"
+name = "bytelet"
 version = "0.1.0"
 edition = "2021"
 description = "A desktop pet that grows with your Claude Code use"

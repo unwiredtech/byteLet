@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseTranscriptChunk, xpFromTokens } from './usage.ts';
 
-const opts = { timeZone: 'Asia/Manila', excludeCwd: '/home/u/.codepet/gen' };
+const opts = { timeZone: 'Asia/Manila', excludeCwd: '/home/u/.bytelet/gen' };
 const asst = (ts: string, usage: object, id = Math.random().toString(36), cwd = '/proj') =>
   JSON.stringify({ type: 'assistant', timestamp: ts, cwd, message: { id, usage } }) + '\n';
 const u = (input: number, output: number, cw = 0, cr = 0) =>

@@ -31,7 +31,7 @@ fn main() {
         Some("install") => {
             match commands::install_hooks() {
                 Ok(()) => {
-                    eprintln!("Codepet hooks added to ~/.claude/settings.json (backup saved).")
+                    eprintln!("Bytelet hooks added to ~/.claude/settings.json (backup saved).")
                 }
                 Err(e) => eprintln!("Couldn't add hooks: {e}"),
             }
@@ -39,7 +39,7 @@ fn main() {
         }
         Some("uninstall") => {
             match commands::uninstall_hooks() {
-                Ok(()) => eprintln!("Codepet hooks removed."),
+                Ok(()) => eprintln!("Bytelet hooks removed."),
                 Err(e) => eprintln!("Couldn't remove hooks: {e}"),
             }
             return;
@@ -48,7 +48,7 @@ fn main() {
     }
 
     let windowed =
-        args.iter().any(|a| a == "--windowed") || std::env::var("CODEPET_WINDOWED").is_ok();
+        args.iter().any(|a| a == "--windowed") || std::env::var("BYTELET_WINDOWED").is_ok();
     fix_path();
 
     // Connect to Claude Code on first launch, or when the hooks point at an older copy of the app.
@@ -96,7 +96,7 @@ fn main() {
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("error while running Codepet");
+        .expect("error while running Bytelet");
 }
 
 /// Stretch the window across the bottom of the primary screen's work area (above the dock/taskbar).
@@ -165,11 +165,11 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
             &item("refresh", "Refresh now")?,
             &item("pause", "Hide / Show pet")?,
             &PredefinedMenuItem::separator(app)?,
-            &item("quit", "Quit Codepet")?,
+            &item("quit", "Quit Bytelet")?,
         ],
     )?;
-    let mut tray = TrayIconBuilder::with_id("codepet")
-        .tooltip("Codepet")
+    let mut tray = TrayIconBuilder::with_id("bytelet")
+        .tooltip("Bytelet")
         .menu(&menu);
     if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());

@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Codepet",
+  "productName": "Bytelet",
   "version": "0.1.0",
-  "identifier": "dev.codepet.app",
+  "identifier": "dev.bytelet.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
     "beforeBuildCommand": "npm run build",
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "pet",
-        "title": "Codepet",
+        "title": "Bytelet",
         "width": 800,
         "height": 520,
         "transparent": true,

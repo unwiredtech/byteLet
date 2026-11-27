@@ -1,8 +1,8 @@
-//! Adds/removes Codepet's hooks in ~/.claude/settings.json, leaving the user's own hooks alone.
+//! Adds/removes Bytelet's hooks in ~/.claude/settings.json, leaving the user's own hooks alone.
 
 use serde_json::{json, Map, Value};
 
-/// (hook event, matcher, codepet state). Mirrors the event → state table in the design.
+/// (hook event, matcher, bytelet state). Mirrors the event → state table in the design.
 pub const HOOKS: [(&str, Option<&str>, &str); 7] = [
     ("SessionStart", None, "idle"),
     ("UserPromptSubmit", None, "working"),
@@ -13,7 +13,7 @@ pub const HOOKS: [(&str, Option<&str>, &str); 7] = [
     ("SessionEnd", None, "end"),
 ];
 
-const MARK: &str = "codepet-hook";
+const MARK: &str = "bytelet-hook";
 
 fn is_ours(group: &Value) -> bool {
     group
@@ -29,7 +29,7 @@ fn is_ours(group: &Value) -> bool {
 }
 
 /// The command Claude Code runs. Forward slashes work in both bash and cmd on Windows.
-/// The trailing `# codepet-hook` comment marks it as ours.
+/// The trailing `# bytelet-hook` comment marks it as ours.
 pub fn command(exe: &str, state: &str) -> String {
     format!("\"{}\" hook {} # {}", exe.replace('\\', "/"), state, MARK)
 }
@@ -114,7 +114,7 @@ pub fn is_installed(settings: Option<&str>, exe: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const EXE: &str = "/Apps/Codepet.app/Contents/MacOS/codepet";
+    const EXE: &str = "/Apps/Bytelet.app/Contents/MacOS/bytelet";
 
     fn v(s: &str) -> Value {
         serde_json::from_str(s).unwrap()
@@ -131,7 +131,7 @@ mod tests {
         assert!(out["hooks"]["Stop"][0]["hooks"][0]["command"]
             .as_str()
             .unwrap()
-            .ends_with("hook done # codepet-hook"));
+            .ends_with("hook done # bytelet-hook"));
     }
 
     #[test]
@@ -171,15 +171,15 @@ mod tests {
     #[test]
     fn windows_paths_use_forward_slashes() {
         assert_eq!(
-            command(r"C:\Program Files\Codepet\codepet.exe", "idle"),
-            "\"C:/Program Files/Codepet/codepet.exe\" hook idle # codepet-hook"
+            command(r"C:\Program Files\Bytelet\bytelet.exe", "idle"),
+            "\"C:/Program Files/Bytelet/bytelet.exe\" hook idle # bytelet-hook"
         );
     }
 
     #[test]
     fn hooks_pointing_at_another_copy_need_reinstall() {
-        let merged = merge(None, "/old/target/debug/codepet").unwrap();
-        assert!(is_installed(Some(&merged), "/old/target/debug/codepet"));
+        let merged = merge(None, "/old/target/debug/bytelet").unwrap();
+        assert!(is_installed(Some(&merged), "/old/target/debug/bytelet"));
         assert!(!is_installed(Some(&merged), EXE));
         let fixed = merge(Some(&merged), EXE).unwrap();
         assert!(is_installed(Some(&fixed), EXE));

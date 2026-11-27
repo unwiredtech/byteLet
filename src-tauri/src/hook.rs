@@ -1,5 +1,5 @@
-//! `codepet hook <state>`: called by Claude Code hooks. Reads the hook JSON from stdin and
-//! records what that session is doing in ~/.codepet/sessions/<session_id>.json.
+//! `bytelet hook <state>`: called by Claude Code hooks. Reads the hook JSON from stdin and
+//! records what that session is doing in ~/.bytelet/sessions/<session_id>.json.
 //! Must never print to stdout (UserPromptSubmit output would be added to the prompt).
 
 use serde_json::{json, Value};
@@ -43,7 +43,7 @@ pub fn run(state: &str, stdin: &str, home: &Path) -> io::Result<()> {
             .to_string()
     };
     let sid = sanitize(&text("session_id"));
-    let dir = home.join(".codepet").join("sessions");
+    let dir = home.join(".bytelet").join("sessions");
     fs::create_dir_all(&dir)?;
     let file = dir.join(format!("{sid}.json"));
 
@@ -88,7 +88,7 @@ mod tests {
             home.path(),
         )
         .unwrap();
-        let f = home.path().join(".codepet/sessions/abc.json");
+        let f = home.path().join(".bytelet/sessions/abc.json");
         let v: Value = serde_json::from_str(&fs::read_to_string(&f).unwrap()).unwrap();
         assert_eq!(v["state"], "working");
         assert_eq!(v["tool"], "Bash");
@@ -101,20 +101,20 @@ mod tests {
     fn session_id_is_sanitized() {
         let home = tempfile::tempdir().unwrap();
         run("idle", r#"{"session_id":"../../x"}"#, home.path()).unwrap();
-        assert!(home.path().join(".codepet/sessions/x.json").exists());
+        assert!(home.path().join(".bytelet/sessions/x.json").exists());
     }
 
     #[test]
     fn garbage_stdin_still_records_default() {
         let home = tempfile::tempdir().unwrap();
         run("done", "not json", home.path()).unwrap();
-        assert!(home.path().join(".codepet/sessions/default.json").exists());
+        assert!(home.path().join(".bytelet/sessions/default.json").exists());
     }
 
     #[test]
     fn since_kept_while_state_unchanged() {
         let home = tempfile::tempdir().unwrap();
-        let f = home.path().join(".codepet/sessions/s.json");
+        let f = home.path().join(".bytelet/sessions/s.json");
         fs::create_dir_all(f.parent().unwrap()).unwrap();
         fs::write(&f, r#"{"state":"working","since":5}"#).unwrap();
         run("working", r#"{"session_id":"s"}"#, home.path()).unwrap();

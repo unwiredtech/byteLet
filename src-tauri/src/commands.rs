@@ -13,7 +13,7 @@ pub fn home() -> PathBuf {
     dirs::home_dir().expect("no home directory")
 }
 pub fn data_dir() -> PathBuf {
-    home().join(".codepet")
+    home().join(".bytelet")
 }
 fn gen_dir() -> PathBuf {
     data_dir().join("gen")
@@ -245,7 +245,7 @@ pub async fn git_activity(
 
 // ---------- claude ----------
 
-/// Runs `claude -p` with the prompt on stdin, in ~/.codepet/gen (so its tokens are excluded from XP).
+/// Runs `claude -p` with the prompt on stdin, in ~/.bytelet/gen (so its tokens are excluded from XP).
 #[tauri::command]
 pub async fn run_claude(prompt: String) -> Result<String, String> {
     let dir = gen_dir();
@@ -386,7 +386,7 @@ pub fn install_hooks() -> Result<(), String> {
     let current = read_settings(&path)?;
     let merged = crate::install::merge(current.as_deref(), &exe_path()?)?;
     if let Some(c) = &current {
-        write_atomic(&path.with_file_name("settings.json.codepet-backup"), c)?;
+        write_atomic(&path.with_file_name("settings.json.bytelet-backup"), c)?;
     }
     write_atomic(&path, &merged)
 }
@@ -398,7 +398,7 @@ pub fn uninstall_hooks() -> Result<(), String> {
     };
     let cleaned = crate::install::remove(&current)?;
     write_atomic(
-        &path.with_file_name("settings.json.codepet-backup"),
+        &path.with_file_name("settings.json.bytelet-backup"),
         &current,
     )?;
     write_atomic(&path, &cleaned)

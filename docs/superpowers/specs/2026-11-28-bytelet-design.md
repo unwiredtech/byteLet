@@ -1,4 +1,4 @@
-# Codepet — design
+# Bytelet — design
 
 *Working name; easy to change.*
 
@@ -32,7 +32,7 @@ A desktop pet that grows with your Claude Code use, for fun and to nudge good ha
 ## How it works
 
 ### Data in
-- **Live state:** Claude Code hooks call the app's own binary (`codepet hook working`, etc.), so they work the same on all three OSes without needing a shell. The binary writes `~/.codepet/sessions/<id>.json`. The installer adds the hooks to `~/.claude/settings.json` after backing it up, and uninstall removes them. *(The event → state mapping follows touchbar-claude.)*
+- **Live state:** Claude Code hooks call the app's own binary (`bytelet hook working`, etc.), so they work the same on all three OSes without needing a shell. The binary writes `~/.bytelet/sessions/<id>.json`. The installer adds the hooks to `~/.claude/settings.json` after backing it up, and uninstall removes them. *(The event → state mapping follows touchbar-claude.)*
 - **Tokens:** the app reads `~/.claude/projects/**/*.jsonl` transcripts incrementally, remembering file offsets. It sums `usage` per local day.
 - **Git:** once an hour, the app looks in the project folders seen in today's transcripts (`cwd`) for commits by the user's `git config user.email` and for new tags. It doesn't install any git hooks.
 
@@ -45,7 +45,7 @@ A desktop pet that grows with your Claude Code use, for fun and to nudge good ha
 - **Affection:** clicking/petting the pet gives +5 (max +20 a day), and it fades 5 a day. At 70+ it shows small happy reactions (hearts, a hop). Cosmetic only.
 - **Meter jobs:** tokens = food + XP; commits = reserve power; releases = a feast (reserve + fat).
 - **Reserve (0–100):** commit +5 (max 10 per day), release/tag +40. An unfed day spends 30 reserve to keep the streak and hold off hunger. At 100 the pet gets a **charged** look and animation, and its next stage-up gives +25% bonus XP; then reserve resets to 40.
-- Tokens used by Codepet's own pet generation don't count.
+- Tokens used by Bytelet's own pet generation don't count.
 
 ### The pet on screen
 - A transparent, always-on-top, frameless window along the bottom of the primary screen (above the taskbar/dock). Clicks pass through except on the pet. The pet walks, idles and reacts, and can be dragged.
@@ -72,4 +72,4 @@ Strictly schema-validated on import; anything else is rejected.
 - No network use except whatever `claude -p` does itself.
 
 ## Left to the builder
-Project layout, how XP/state is stored (plain JSON in `~/.codepet/`), animation timing details, tray icon art, installer/packaging per OS.
+Project layout, how XP/state is stored (plain JSON in `~/.bytelet/`), animation timing details, tray icon art, installer/packaging per OS.

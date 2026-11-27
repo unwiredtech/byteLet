@@ -1,4 +1,4 @@
-# Codepet
+# Bytelet
 
 A desktop pet that lives at the bottom of your screen and grows with your Claude Code use.
 It works on macOS, Windows, and Linux.
@@ -21,15 +21,15 @@ npx tauri icon src-tauri/icons/icon.png   # generates the per-OS app icons
 npm run tauri dev
 ```
 
-On first launch Codepet adds its hooks to `~/.claude/settings.json`. Your old file is saved as
-`settings.json.codepet-backup`, and your own hooks are left alone. Pets only react to Claude Code
+On first launch Bytelet adds its hooks to `~/.claude/settings.json`. Your old file is saved as
+`settings.json.bytelet-backup`, and your own hooks are left alone. Pets only react to Claude Code
 sessions started after that.
 
 Build an installer with `npm run tauri build`.
 
-Remove the hooks with the app binary: `codepet uninstall` (`codepet install` re-adds them).
+Remove the hooks with the app binary: `bytelet uninstall` (`bytelet install` re-adds them).
 
-Linux without transparent windows: run with `--windowed` or `CODEPET_WINDOWED=1`.
+Linux without transparent windows: run with `--windowed` or `BYTELET_WINDOWED=1`.
 
 ## Tests
 
@@ -48,14 +48,14 @@ Packs are data only and strictly validated.
 
 ## Where things live
 
-- `~/.codepet/state.json`: progress for every pet
-- `~/.codepet/pets/<id>/pet.json`: your pets, including forms Claude drew
-- `~/.codepet/sessions/`: live Claude Code session status written by the hooks
-- `~/.codepet/gen/`: the folder Codepet runs `claude -p` in (these tokens don't count toward XP)
+- `~/.bytelet/state.json`: progress for every pet
+- `~/.bytelet/pets/<id>/pet.json`: your pets, including forms Claude drew
+- `~/.bytelet/sessions/`: live Claude Code session status written by the hooks
+- `~/.bytelet/gen/`: the folder Bytelet runs `claude -p` in (these tokens don't count toward XP)
 
 ## Layout
 
 - `core/`: all rules and parsing, as pure TypeScript with no dependencies, unit-tested
 - `ui/`: canvas drawing, dialogs, wiring (`mock.ts` lets `npm run dev` preview the pet in a browser)
-- `src-tauri/`: window, tray, click-through, file/git/claude access, and the `codepet hook` CLI
+- `src-tauri/`: window, tray, click-through, file/git/claude access, and the `bytelet hook` CLI
 - `pets/bytelet/`: the starter pet

@@ -9,7 +9,7 @@ let fed = false;
 const cycle: string[] = ['idle', 'working', 'working', 'done', 'idle'];
 
 export const mock: Backend = {
-  paths: async () => ({ data: '/mock/.codepet', gen: '/mock/.codepet/gen' }),
+  paths: async () => ({ data: '/mock/.bytelet', gen: '/mock/.bytelet/gen' }),
   readNewTranscriptText: async () => {
     if (fed) return [];
     fed = true;
@@ -29,5 +29,5 @@ export const mock: Backend = {
   on: (event, cb) => { (listeners[event] ??= []).push(cb); },
 };
 
-// Let the preview page poke tray actions: window.codepetTray('stats')
-(window as any).codepetTray = (id: string) => listeners.tray?.forEach(cb => cb(id));
+// Let the preview page poke tray actions: window.byteletTray('stats')
+(window as any).byteletTray = (id: string) => listeners.tray?.forEach(cb => cb(id));
