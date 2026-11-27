@@ -4,7 +4,7 @@ mod commands;
 mod hook;
 mod install;
 
-use commands::PetRect;
+use commands::{PetRect, StartupInfo};
 use std::io::Read;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -49,15 +49,27 @@ fn main() {
 
     let windowed =
         args.iter().any(|a| a == "--windowed") || std::env::var("CODEPET_WINDOWED").is_ok();
+    fix_path();
+
+    // Connect to Claude Code on first launch, or when the hooks point at an older copy of the app.
+    // A settings.json we can't read or parse is never overwritten; the UI shows the reason instead.
+    let hook_error = match commands::hooks_installed() {
+        Ok(true) => None,
+        Ok(false) => commands::install_hooks().err(),
+        Err(e) => Some(e),
+    };
 
     tauri::Builder::default()
         .manage(PetRect(Mutex::new((0.0, 0.0, 0.0, 0.0))))
+        .manage(StartupInfo {
+            windowed,
+            hook_error: Mutex::new(hook_error),
+        })
         .invoke_handler(tauri::generate_handler![
             commands::paths,
             commands::read_new_transcript_text,
             commands::ack_offsets,
             commands::read_sessions,
-            commands::git_email,
             commands::git_activity,
             commands::run_claude,
             commands::load_state,
@@ -65,8 +77,7 @@ fn main() {
             commands::list_pets,
             commands::save_pet,
             commands::set_pet_rect,
-            commands::hooks_installed,
-            commands::connect_claude_code,
+            commands::startup_info,
         ])
         .setup(move |app| {
             let win = app.get_webview_window("pet").expect("pet window");
@@ -80,14 +91,6 @@ fn main() {
                 start_click_through(win.clone());
             }
             win.show()?;
-            let _ = win.emit("windowed", windowed);
-
-            // First launch: connect to Claude Code automatically (a backup of settings.json is kept).
-            if !commands::hooks_installed() {
-                if let Err(e) = commands::install_hooks() {
-                    let _ = win.emit("notice", format!("Couldn't connect to Claude Code: {e}"));
-                }
-            }
 
             build_tray(app)?;
             Ok(())
@@ -184,12 +187,49 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                 return;
             }
             // Dialogs need the mouse even where the pet isn't.
-            if matches!(id, "switch" | "new" | "import" | "stats") {
-                let _ = win.set_ignore_cursor_events(false);
-            }
             let _ = win.emit("tray", id.to_string());
         }
     })
     .build(app)?;
     Ok(())
 }
+
+/// Apps opened from Finder/Dock get a minimal PATH, so `claude` and `git` wouldn't be found.
+/// Take PATH from the user's login shell, plus the usual install locations.
+#[cfg(unix)]
+fn fix_path() {
+    use std::process::{Command, Stdio};
+    let mut parts: Vec<String> = std::env::var("PATH")
+        .unwrap_or_default()
+        .split(':')
+        .map(String::from)
+        .collect();
+    if let Ok(shell) = std::env::var("SHELL") {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let out = Command::new(shell)
+                .args(["-lc", "printf %s \"$PATH\""])
+                .stdin(Stdio::null())
+                .stderr(Stdio::null())
+                .output();
+            let _ = tx.send(
+                out.ok()
+                    .map(|o| String::from_utf8_lossy(&o.stdout).into_owned()),
+            );
+        });
+        if let Ok(Some(p)) = rx.recv_timeout(Duration::from_secs(3)) {
+            parts.extend(p.split(':').map(String::from));
+        }
+    }
+    let home = commands::home();
+    for extra in [".local/bin", ".claude/local", ".npm-global/bin", ".bun/bin"] {
+        parts.push(home.join(extra).to_string_lossy().into_owned());
+    }
+    parts.extend(["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"].map(String::from));
+    let mut seen = std::collections::HashSet::new();
+    parts.retain(|p| !p.is_empty() && seen.insert(p.clone()));
+    std::env::set_var("PATH", parts.join(":"));
+}
+
+#[cfg(not(unix))]
+fn fix_path() {}

@@ -76,3 +76,11 @@ test('starter pet (Bytelet) is a valid pack', () => {
   const pack = JSON.parse(fs.readFileSync(new URL('../pets/bytelet/pet.json', import.meta.url), 'utf8'));
   assert.equal(validatePack(pack).ok, true);
 });
+test('frameIndex wraps and never goes negative', async () => {
+  const { frameIndex } = await import('./render.ts');
+  assert.equal(frameIndex(0, 4, 2), 0);
+  assert.equal(frameIndex(250, 4, 2), 1);
+  assert.equal(frameIndex(500, 4, 2), 0);
+  assert.equal(frameIndex(-16, 4, 2), 0);
+  assert.equal(frameIndex(Number.NaN, 4, 2), 0);
+});

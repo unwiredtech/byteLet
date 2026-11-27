@@ -3,15 +3,19 @@ import { validatePack, resolveAnim } from '../core/pack.ts';
 import type { PetPack, AnimName } from '../core/types.ts';
 import { parseTranscriptChunk, localDay } from '../core/usage.ts';
 import { gitLogArgs, gitTagArgs, countActivity } from '../core/git.ts';
+
+/** Replaced by the Rust side with each repo's own `git config user.email`. */
+const EMAIL = '{email}';
 import {
   newPet, catchUp, preview, hungerLevel, petPet, startHibernation, stopHibernation, addDays,
   type PetState, type DayEvent,
 } from '../core/progress.ts';
 import { step, pickAnim, HUNGRY_WALK_SPEED, WALK_SPEED, type Walker } from '../core/behavior.ts';
-import { drawFrame, drawHearts } from '../core/render.ts';
+import { drawFrame, drawHearts, frameIndex } from '../core/render.ts';
 import { generateWithRetry, buildNextStagePrompt, validateNextStage, fallbackStage } from '../core/generate.ts';
 import {
   liveFromSessions, recordUsage, recordActivity, dayInputs, pruneHistory, todayInput, gitSince, daysBetween,
+  drainUntilEmpty, mergeActivity,
   type History,
 } from '../core/app.ts';
 import { Panels } from './panels.ts';
@@ -41,6 +45,8 @@ export class App {
   hatchUntil = 0;
   genDir = '';
   generating = false;
+  wantStage = 0;
+  polling = false;
   panels: Panels;
   canvas = document.getElementById('stage') as HTMLCanvasElement;
   ctx = this.canvas.getContext('2d')!;
@@ -73,11 +79,13 @@ export class App {
 
     this.be.on('tray', id => this.onTray(String(id)));
     this.be.on('notice', msg => this.panels.toast(String(msg)));
-    this.be.on('windowed', w => document.body.classList.toggle('windowed', !!w));
+    const info = await this.be.startupInfo();
+    document.body.classList.toggle('windowed', info.windowed);
+    if (info.hookError) this.panels.toast(`Couldn't connect to Claude Code: ${info.hookError}`);
 
-    await this.pollTranscripts();
+    await this.drainTranscripts();
     await this.pollGit();
-    await this.rollDays();
+    await this.rollDays(true);
     this.shownStage = this.view().stage;
     void this.retryPending();
 
@@ -94,7 +102,17 @@ export class App {
     this.live = liveFromSessions(await this.be.readSessions(), Date.now() / 1000);
   }
 
-  async pollTranscripts() {
+  /** Read everything new, however many polls a backlog takes. */
+  drainTranscripts() { return drainUntilEmpty(() => this.pollTranscripts()); }
+
+  /** Returns how many transcript chunks were read. */
+  async pollTranscripts(): Promise<number> {
+    if (this.polling) return 0;
+    this.polling = true;
+    try { return await this.readTranscriptsOnce(); } finally { this.polling = false; }
+  }
+
+  private async readTranscriptsOnce(): Promise<number> {
     const chunks = await this.be.readNewTranscriptText();
     const acks: [string, number][] = [];
     for (const [path, start, text] of chunks) {
@@ -104,27 +122,28 @@ export class App {
     }
     this.save();
     if (acks.length) await this.be.ackOffsets(acks);
+    return chunks.length;
   }
 
   async pollGit() {
-    const email = await this.be.gitEmail();
-    if (!email) return;
     const today = todayStr();
     const from = gitSince(this.pet.lastDay, today);
     const days = daysBetween(from, today);
     const repos = [...new Set(days.flatMap(d => this.saved.history[d]?.cwds ?? []))];
     if (!repos.length) return;
-    const outs = await this.be.gitActivity(repos, gitLogArgs(`${from} 00:00`, email), gitTagArgs());
-    const activity = countActivity(outs.map(o => o[0]).join('\n'), outs.map(o => o[1]).join('\n'), email, tz);
+    const outs = await this.be.gitActivity(repos, gitLogArgs(`${from} 00:00`, EMAIL), gitTagArgs());
+    const activity = mergeActivity(outs.map(([log, tags, email]) => countActivity(log, tags, email, tz)));
     this.saved.history = recordActivity(this.saved.history, activity, days);
     this.save();
     this.checkLiveEvolution();
   }
 
   /** Apply every finished day since the pet was last updated. */
-  async rollDays() {
+  async rollDays(fresh = false) {
     const today = todayStr();
     if (addDays(this.pet.lastDay, 1) >= today) return;
+    // Close the day on complete data: the last minutes of usage and commits before midnight.
+    if (!fresh) { await this.drainTranscripts(); await this.pollGit(); }
     const { state, events } = catchUp(this.pet, dayInputs(this.saved.history), today);
     this.pet = state;
     this.saved.history = pruneHistory(this.saved.history, addDays(today, -3));
@@ -156,7 +175,9 @@ export class App {
 
   // ---------- evolution art ----------
   async ensureStage(n: number) {
-    if (this.generating) return;
+    this.wantStage = Math.max(this.wantStage, n);
+    if (this.generating) return; // picked up when the current generation finishes
+    n = this.wantStage;
     this.generating = true;
     try {
       const id = this.saved.petId;
@@ -179,7 +200,10 @@ export class App {
         await this.be.savePet(id, JSON.stringify(pack));
         this.save();
       }
-    } finally { this.generating = false; }
+    } finally {
+      this.generating = false;
+      if (this.packs.get(this.saved.petId)!.stages.length <= this.wantStage) void this.ensureStage(this.wantStage);
+    }
   }
 
   /** Redraw the newest offline stage with Claude once it's reachable. */
@@ -198,7 +222,10 @@ export class App {
       this.saved.pending[id] = pend.filter(n => n !== last);
       await this.be.savePet(id, JSON.stringify(pack));
       this.save();
-    } finally { this.generating = false; }
+    } finally {
+      this.generating = false;
+      if (this.packs.get(this.saved.petId)!.stages.length <= this.wantStage) void this.ensureStage(this.wantStage);
+    }
   }
 
   recentHabits() {
@@ -216,11 +243,11 @@ export class App {
     if (id === 'switch') this.panels.openSwitch();
     if (id === 'new') this.panels.openNew();
     if (id === 'import') this.panels.openImport();
-    if (id === 'refresh') { await this.pollTranscripts(); await this.pollGit(); await this.rollDays(); this.checkLiveEvolution(); }
+    if (id === 'refresh') { await this.drainTranscripts(); await this.pollGit(); await this.rollDays(); this.checkLiveEvolution(); }
     if (id === 'hibernate') {
       if (this.pet.hibernating) { this.pet = stopHibernation(this.pet); this.panels.toast(`${this.pack.name} is awake.`); }
       else if (this.pet.fat <= 0) this.panels.toast(`${this.pack.name} has no fat stored yet. Code a few days (and ship releases) to bulk up before hibernating.`);
-      else { this.pet = startHibernation(this.pet); this.panels.toast(`${this.pack.name} is hibernating. ${this.pet.fat} days of fat stored. Coding wakes it up.`); }
+      else { this.pet = startHibernation(this.pet, todayStr()); this.panels.toast(`${this.pack.name} is hibernating. ${this.pet.fat} days of fat stored. It goes to sleep tonight. Coding after that wakes it up.`); }
       this.save();
     }
   }
@@ -234,6 +261,7 @@ export class App {
 
   switchTo(id: string) {
     this.saved.petId = id;
+    this.wantStage = 0;
     const today = todayStr();
     // Pets don't age while they aren't out: resume from yesterday.
     this.pet = this.saved.pets[id] ? { ...this.saved.pets[id], lastDay: addDays(today, -1) } : newPet(today);
@@ -253,7 +281,7 @@ export class App {
   }
 
   loop = (t: number, last = t) => {
-    const dt = Math.min(100, t - last);
+    const dt = Math.max(0, Math.min(100, t - last));
     const c = this.canvas, dpr = window.devicePixelRatio || 1;
     if (c.width !== c.clientWidth * dpr) { c.width = c.clientWidth * dpr; c.height = c.clientHeight * dpr; }
     const ctx = this.ctx;
@@ -272,7 +300,7 @@ export class App {
     const stageIdx = Math.min(v.stage, this.pack.stages.length - 1);
     const stage = this.pack.stages[stageIdx];
     const anim = resolveAnim(stage, this.walker.anim);
-    const frame = anim.frames[Math.floor((this.walker.animT / 1000) * anim.fps) % anim.frames.length];
+    const frame = anim.frames[frameIndex(this.walker.animT, anim.fps, anim.frames.length)];
     const r = this.petRect();
     const flip = this.walker.dir < 0 && this.walker.anim === 'walk';
     ctx.save();

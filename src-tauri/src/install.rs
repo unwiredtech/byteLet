@@ -89,17 +89,26 @@ pub fn remove(settings: &str) -> Result<String, String> {
     serde_json::to_string_pretty(&Value::Object(root)).map_err(|e| e.to_string())
 }
 
-pub fn is_installed(settings: Option<&str>) -> bool {
-    parse(settings)
-        .ok()
-        .and_then(|r| r.get("hooks").cloned())
-        .map_or(false, |h| {
-            h.as_object().map_or(false, |m| {
-                m.values()
-                    .flat_map(|v| v.as_array().cloned().unwrap_or_default())
-                    .any(|g| is_ours(&g))
-            })
-        })
+/// Our hooks are present and every one runs this exact executable.
+pub fn is_installed(settings: Option<&str>, exe: &str) -> bool {
+    let Ok(root) = parse(settings) else {
+        return false;
+    };
+    let Some(hooks) = root.get("hooks").and_then(Value::as_object) else {
+        return false;
+    };
+    let want = format!("\"{}\" hook ", exe.replace('\\', "/"));
+    let ours: Vec<String> = hooks
+        .values()
+        .filter_map(Value::as_array)
+        .flatten()
+        .filter(|g| is_ours(g))
+        .filter_map(|g| g["hooks"].as_array().cloned())
+        .flatten()
+        .filter_map(|h| h["command"].as_str().map(str::to_string))
+        .filter(|c| c.contains(MARK))
+        .collect();
+    !ours.is_empty() && ours.iter().all(|c| c.starts_with(&want))
 }
 
 #[cfg(test)]
@@ -152,11 +161,11 @@ mod tests {
     fn remove_leaves_user_hooks() {
         let user = r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"notify.sh"}]}]}}"#;
         let merged = merge(Some(user), EXE).unwrap();
-        assert!(is_installed(Some(&merged)));
+        assert!(is_installed(Some(&merged), EXE));
         let out = v(&remove(&merged).unwrap());
         assert_eq!(out["hooks"].as_object().unwrap().len(), 1);
         assert_eq!(out["hooks"]["Stop"][0]["hooks"][0]["command"], "notify.sh");
-        assert!(!is_installed(Some(&out.to_string())));
+        assert!(!is_installed(Some(&out.to_string()), EXE));
     }
 
     #[test]
@@ -165,5 +174,15 @@ mod tests {
             command(r"C:\Program Files\Codepet\codepet.exe", "idle"),
             "\"C:/Program Files/Codepet/codepet.exe\" hook idle # codepet-hook"
         );
+    }
+
+    #[test]
+    fn hooks_pointing_at_another_copy_need_reinstall() {
+        let merged = merge(None, "/old/target/debug/codepet").unwrap();
+        assert!(is_installed(Some(&merged), "/old/target/debug/codepet"));
+        assert!(!is_installed(Some(&merged), EXE));
+        let fixed = merge(Some(&merged), EXE).unwrap();
+        assert!(is_installed(Some(&fixed), EXE));
+        assert!(!fixed.contains("/old/target"));
     }
 }

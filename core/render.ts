@@ -34,3 +34,9 @@ export function drawHearts(ctx: Ctx, x: number, y: number, scale: number, affect
       if (ch === '#') ctx.fillRect(x + ox + rx * px, y + oy + bob + ry * px - 8 * px, px, px);
     }));
 }
+
+/** Which frame of an animation to show after animT ms. Negative or NaN time shows frame 0. */
+export function frameIndex(animT: number, fps: number, count: number): number {
+  if (!(animT > 0) || count <= 0) return 0;
+  return Math.floor((animT / 1000) * fps) % count;
+}

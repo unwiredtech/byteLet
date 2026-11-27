@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { liveFromSessions, recordUsage, recordActivity, dayInputs, pruneHistory, todayInput, nextFormProgress, gitSince } from './app.ts';
+import { liveFromSessions, recordUsage, recordActivity, dayInputs, pruneHistory, todayInput, nextFormProgress, gitSince, drainUntilEmpty, mergeActivity } from './app.ts';
 import { newPet, catchUp, applyDay, type DayInput } from './progress.ts';
 
 test('liveFromSessions: most recent update wins; stale or none → idle', () => {
@@ -57,4 +57,19 @@ test('30-day simulation', () => {
   // fat: 20 fed days +1 each, release +3 → 23
   assert.equal(state.fat, 23);
   assert.equal(applyDay(state, { day: '2026-12-01', tokens: 1, commits: 0, releases: 0 }).state.unfedDays, 0);
+});
+test('drainUntilEmpty keeps reading until a poll returns nothing', async () => {
+  const sizes = [3, 2, 0, 5];
+  let calls = 0;
+  const total = await drainUntilEmpty(async () => { calls++; return sizes.shift()!; });
+  assert.equal(calls, 3); assert.equal(total, 5);
+});
+test('drainUntilEmpty stops at the round limit', async () => {
+  let calls = 0;
+  await drainUntilEmpty(async () => { calls++; return 1; }, 4);
+  assert.equal(calls, 4);
+});
+test('mergeActivity sums per-repo counts by day', () => {
+  assert.deepEqual(mergeActivity([{ '2026-11-28': { commits: 2, releases: 0 } }, { '2026-11-28': { commits: 1, releases: 1 }, '2026-11-27': { commits: 1, releases: 0 } }]),
+    { '2026-11-28': { commits: 3, releases: 1 }, '2026-11-27': { commits: 1, releases: 0 } });
 });

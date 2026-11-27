@@ -74,7 +74,7 @@ test('fat: fed +1, cap day +2, release +3 each, max 30', () => {
   assert.equal(applyDay(base({ fat: 29 }), day({ tokens: 1_000_000 })).state.fat, 30);
 });
 test('hibernation burns fat then wakes, no hunger', () => {
-  let s = startHibernation(base({ fat: 3, streak: 5 }));
+  let s = startHibernation(base({ fat: 3, streak: 5 }), '2026-11-27');
   assert.equal(s.hibernating, true);
   const ev: string[] = [];
   for (const d of ['2026-11-28', '2026-11-29', '2026-11-30']) { const r = applyDay(s, day({ day: d })); s = r.state; ev.push(...kinds(r.events)); }
@@ -84,13 +84,13 @@ test('hibernation burns fat then wakes, no hunger', () => {
   assert.equal(r4.state.unfedDays, 1);
 });
 test('coding while hibernating wakes the pet and counts normally', () => {
-  const r = applyDay(startHibernation(base({ fat: 5 })), day({ tokens: 100_000 }));
+  const r = applyDay(startHibernation(base({ fat: 5 }), '2026-11-27'), day({ tokens: 100_000 }));
   assert.deepEqual(kinds(r.events), ['wokeUp']);
   assert.equal(r.state.hibernating, false); assert.equal(r.state.xp, 10); assert.equal(r.state.fat, 6);
 });
 test('startHibernation with no fat does nothing; stopHibernation wakes', () => {
-  assert.equal(startHibernation(base()).hibernating, false);
-  assert.equal(stopHibernation(startHibernation(base({ fat: 2 }))).hibernating, false);
+  assert.equal(startHibernation(base(), '2026-11-28').hibernating, false);
+  assert.equal(stopHibernation(startHibernation(base({ fat: 2 }), '2026-11-28')).hibernating, false);
 });
 test('petting: +5 each, +20 max per day, decays 5 per day', () => {
   let s = base();
@@ -125,4 +125,13 @@ test('preview: shows live progress for a fed day, ignores an unfed partial day',
   const s = base({ reserve: 50 });
   assert.equal(preview(s, day({ tokens: 300_000 })).xp, 30);
   assert.equal(preview(s, day()).reserve, 50);
+});
+test('hibernating on a day you already coded starts tomorrow, not undone', () => {
+  const s = startHibernation(base({ fat: 5 }), '2026-11-28');
+  assert.equal(preview(s, day({ tokens: 100_000 })).hibernating, true);
+  const r = applyDay(s, day({ tokens: 100_000 }));
+  assert.deepEqual(kinds(r.events), []);
+  assert.equal(r.state.hibernating, true); assert.equal(r.state.xp, 10);
+  const next = applyDay(r.state, day({ day: '2026-11-29' }));
+  assert.equal(next.state.fat, 5); assert.equal(next.state.unfedDays, 0);
 });

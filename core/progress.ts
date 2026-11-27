@@ -5,6 +5,8 @@ export type PetState = {
   reserve: number; charged: boolean;
   streak: number; unfedDays: number; warnedWeak: boolean;
   fat: number; hibernating: boolean;
+  /** First day hibernation applies (the day after it was started); absent in older saves. */
+  hibernateFrom?: string;
   affection: number; pettedToday: number;
   /** Last completed local day that has been applied. */
   lastDay: string;
@@ -58,7 +60,7 @@ export function applyDay(prev: PetState, d: DayInput): { state: PetState; events
   s.pettedToday = 0;
   const fed = isFed(d);
 
-  if (s.hibernating) {
+  if (s.hibernating && !(s.hibernateFrom && d.day < s.hibernateFrom)) {
     if (fed) { s.hibernating = false; events.push({ kind: 'wokeUp' }); }
     else {
       s.fat = Math.max(0, s.fat - 1);
@@ -114,7 +116,9 @@ export function preview(s: PetState, today: DayInput): PetState {
   return isFed(today) ? applyDay(s, today).state : s;
 }
 
-export const startHibernation = (s: PetState): PetState => (s.fat > 0 ? { ...s, hibernating: true } : s);
+/** Starts from tomorrow: today's coding still counts and doesn't wake the pet. */
+export const startHibernation = (s: PetState, today: string): PetState =>
+  (s.fat > 0 ? { ...s, hibernating: true, hibernateFrom: addDays(today, 1) } : s);
 export const stopHibernation = (s: PetState): PetState => ({ ...s, hibernating: false });
 
 export function petPet(s: PetState): PetState {

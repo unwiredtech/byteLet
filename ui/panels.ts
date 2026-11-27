@@ -5,7 +5,7 @@ import { hungerLevel } from '../core/progress.ts';
 import { nextFormProgress } from '../core/app.ts';
 import { generateWithRetry, buildNewPetPrompt, validateNewPet } from '../core/generate.ts';
 import { importSheet } from '../core/spritesheet.ts';
-import { drawFrame } from '../core/render.ts';
+import { drawFrame, frameIndex } from '../core/render.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
 const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -137,7 +137,7 @@ export class Panels {
       ctx.clearRect(0, 0, c.width, c.height);
       pack.stages.slice(0, 2).forEach((s, i) => {
         const a = resolveAnim(s, i === 0 ? 'idle' : 'walk');
-        drawFrame(ctx, a.frames[Math.floor((t / 1000) * a.fps) % a.frames.length], pack.palette, i * 96, 0, 3);
+        drawFrame(ctx, a.frames[frameIndex(t, a.fps, a.frames.length)], pack.palette, i * 96, 0, 3);
       });
       requestAnimationFrame(tick);
     };

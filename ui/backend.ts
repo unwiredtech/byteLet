@@ -10,15 +10,16 @@ export interface Backend {
   readNewTranscriptText(): Promise<[string, number, string][]>;
   ackOffsets(acks: [string, number][]): Promise<void>;
   readSessions(): Promise<SessionRecord[]>;
-  gitEmail(): Promise<string>;
-  gitActivity(repos: string[], logArgs: string[], tagArgs: string[]): Promise<[string, string][]>;
+  /** Per repo: (log output, tag output, that repo's user.email). '{email}' in logArgs is replaced per repo. */
+  gitActivity(repos: string[], logArgs: string[], tagArgs: string[]): Promise<[string, string, string][]>;
+  startupInfo(): Promise<{ windowed: boolean; hookError: string | null }>;
   runClaude(prompt: string): Promise<string>;
   loadState(): Promise<string | null>;
   saveState(json: string): Promise<void>;
   listPets(): Promise<[string, string][]>;
   savePet(id: string, json: string): Promise<void>;
   setPetRect(x: number, y: number, w: number, h: number): Promise<void>;
-  on(event: 'tray' | 'notice' | 'windowed', cb: (payload: any) => void): void;
+  on(event: 'tray' | 'notice', cb: (payload: any) => void): void;
 }
 
 const tauri: Backend = {
@@ -26,7 +27,7 @@ const tauri: Backend = {
   readNewTranscriptText: () => invoke('read_new_transcript_text'),
   ackOffsets: acks => invoke('ack_offsets', { acks }),
   readSessions: () => invoke('read_sessions'),
-  gitEmail: () => invoke('git_email'),
+  startupInfo: () => invoke('startup_info'),
   gitActivity: (repos, logArgs, tagArgs) => invoke('git_activity', { repos, logArgs, tagArgs }),
   runClaude: prompt => invoke('run_claude', { prompt }),
   loadState: () => invoke('load_state'),

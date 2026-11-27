@@ -13,7 +13,7 @@ It works on macOS, Windows, and Linux.
 
 ## Run it (first time)
 
-You need Node 20+, Rust (`rustup`), and Claude Code installed and signed in.
+You need Node 22.6+, Rust (`rustup`), and Claude Code installed and signed in.
 
 ```bash
 npm install

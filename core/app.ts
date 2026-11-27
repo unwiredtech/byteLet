@@ -70,3 +70,24 @@ export function daysBetween(from: string, to: string): string[] {
   for (let d = from; d <= to; d = addDays(d, 1)) out.push(d);
   return out;
 }
+
+/** Call `read` until it reports nothing new (or maxRounds), so a backlog is fully processed. */
+export async function drainUntilEmpty(read: () => Promise<number>, maxRounds = 50): Promise<number> {
+  let total = 0;
+  for (let i = 0; i < maxRounds; i++) {
+    const n = await read();
+    if (n === 0) break;
+    total += n;
+  }
+  return total;
+}
+
+export function mergeActivity(parts: Activity[]): Activity {
+  const out: Activity = {};
+  for (const a of parts)
+    for (const [day, v] of Object.entries(a)) {
+      const o = (out[day] ??= { commits: 0, releases: 0 });
+      o.commits += v.commits; o.releases += v.releases;
+    }
+  return out;
+}

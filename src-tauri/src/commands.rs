@@ -56,6 +56,18 @@ const FRESH_SECS: u64 = 48 * 3600;
 fn offsets_path() -> PathBuf {
     data_dir().join("offsets.json")
 }
+/// Where to start reading a transcript. Old, never-seen files are skipped only on the very first
+/// run (so past history doesn't count); after that every new file is read from the start, even if
+/// the app was closed when it was written.
+pub fn start_offset(saved: Option<u64>, len: u64, age_secs: u64, first_run: bool) -> u64 {
+    match saved {
+        Some(o) if o <= len => o,
+        Some(_) => 0, // truncated or replaced: start over
+        None if first_run && age_secs > FRESH_SECS => len,
+        None => 0,
+    }
+}
+
 fn load_offsets() -> HashMap<String, u64> {
     fs::read_to_string(offsets_path())
         .ok()
@@ -81,8 +93,9 @@ fn jsonl_files(dir: &Path, out: &mut Vec<PathBuf>, depth: u8) {
 
 /// New text appended to each Claude Code transcript since the saved offset: (path, start offset, text).
 /// Files we've never seen and that haven't changed in 48 h are skipped (old history doesn't count).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn read_new_transcript_text() -> Vec<(String, u64, String)> {
+    let first_run = !offsets_path().exists();
     let offsets = load_offsets();
     let mut files = Vec::new();
     jsonl_files(&home().join(".claude").join("projects"), &mut files, 0);
@@ -91,22 +104,12 @@ pub fn read_new_transcript_text() -> Vec<(String, u64, String)> {
         let key = p.to_string_lossy().into_owned();
         let Ok(meta) = fs::metadata(&p) else { continue };
         let len = meta.len();
-        let start = match offsets.get(&key) {
-            Some(&o) if o <= len => o,
-            Some(_) => 0, // file was truncated/replaced: start over
-            None => {
-                let age = meta
-                    .modified()
-                    .ok()
-                    .and_then(|m| SystemTime::now().duration_since(m).ok())
-                    .map_or(0, |d| d.as_secs());
-                if age > FRESH_SECS {
-                    len
-                } else {
-                    0
-                }
-            }
-        };
+        let age = meta
+            .modified()
+            .ok()
+            .and_then(|m| SystemTime::now().duration_since(m).ok())
+            .map_or(0, |d| d.as_secs());
+        let start = start_offset(offsets.get(&key).copied(), len, age, first_run);
         if start >= len {
             continue;
         }
@@ -131,7 +134,7 @@ pub fn read_new_transcript_text() -> Vec<(String, u64, String)> {
 }
 
 /// The UI reports how many bytes of each file it fully processed.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn ack_offsets(acks: Vec<(String, u64)>) -> Result<(), String> {
     let mut o = load_offsets();
     for (k, v) in acks {
@@ -145,17 +148,37 @@ pub fn ack_offsets(acks: Vec<(String, u64)>) -> Result<(), String> {
 
 // ---------- live sessions ----------
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn read_sessions() -> Vec<Value> {
     let dir = data_dir().join("sessions");
     let Ok(rd) = fs::read_dir(dir) else {
         return vec![];
     };
-    rd.flatten()
-        .filter(|e| e.path().extension().map_or(false, |x| x == "json"))
-        .filter_map(|e| fs::read_to_string(e.path()).ok())
-        .filter_map(|s| serde_json::from_str(&s).ok())
-        .collect()
+    let mut out = Vec::new();
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.extension().map_or(true, |x| x != "json") {
+            continue;
+        }
+        // Sessions that died without SessionEnd: forget them after a day.
+        let old = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|m| SystemTime::now().duration_since(m).ok())
+            .map_or(false, |d| d.as_secs() > 86_400);
+        if old {
+            let _ = fs::remove_file(&p);
+            continue;
+        }
+        if let Some(v) = fs::read_to_string(&p)
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+        {
+            out.push(v);
+        }
+    }
+    out
 }
 
 // ---------- git ----------
@@ -173,43 +196,51 @@ fn git(repo: &str, args: &[String]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-#[tauri::command]
-pub fn git_email() -> String {
-    let mut cmd = Command::new("git");
-    cmd.args(["config", "--global", "user.email"])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null());
-    no_window(&mut cmd)
-        .output()
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+/// The email this repo commits with (respects local config and includeIf), falling back to global.
+fn repo_email(top: &str) -> String {
+    git(top, &["config".into(), "user.email".into()])
+        .map(|e| e.trim().to_string())
         .unwrap_or_default()
 }
 
-/// (log output, tag output) for each folder that is a git repo; others are skipped.
+/// (log output, tag output, user.email) for each folder that is a git repo; others are skipped.
+/// `{email}` in log_args is replaced with that repo's own user.email.
 #[tauri::command]
 pub async fn git_activity(
     repos: Vec<String>,
     log_args: Vec<String>,
     tag_args: Vec<String>,
-) -> Vec<(String, String)> {
-    let mut seen = std::collections::HashSet::new();
-    repos
-        .into_iter()
-        .filter(|r| Path::new(r).is_dir())
-        .filter_map(|r| {
-            let top = git(&r, &["rev-parse".into(), "--show-toplevel".into()])?
-                .trim()
-                .to_string();
-            if !seen.insert(top.clone()) {
-                return None; // two folders inside the same repo
-            }
-            Some((
-                git(&top, &log_args).unwrap_or_default(),
-                git(&top, &tag_args).unwrap_or_default(),
-            ))
-        })
-        .collect()
+) -> Vec<(String, String, String)> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut seen = std::collections::HashSet::new();
+        repos
+            .into_iter()
+            .filter(|r| Path::new(r).is_dir())
+            .filter_map(|r| {
+                let top = git(&r, &["rev-parse".into(), "--show-toplevel".into()])?
+                    .trim()
+                    .to_string();
+                if !seen.insert(top.clone()) {
+                    return None; // two folders inside the same repo
+                }
+                let email = repo_email(&top);
+                if email.is_empty() {
+                    return None; // can't tell which commits are the user's
+                }
+                let args: Vec<String> = log_args
+                    .iter()
+                    .map(|a| a.replace("{email}", &email))
+                    .collect();
+                Some((
+                    git(&top, &args).unwrap_or_default(),
+                    git(&top, &tag_args).unwrap_or_default(),
+                    email,
+                ))
+            })
+            .collect()
+    })
+    .await
+    .unwrap_or_default()
 }
 
 // ---------- claude ----------
@@ -270,11 +301,11 @@ pub async fn run_claude(prompt: String) -> Result<String, String> {
 
 // ---------- state & pets ----------
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn load_state() -> Option<String> {
     fs::read_to_string(data_dir().join("state.json")).ok()
 }
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_state(json: String) -> Result<(), String> {
     write_atomic(&data_dir().join("state.json"), &json)
 }
@@ -282,7 +313,7 @@ pub fn save_state(json: String) -> Result<(), String> {
 const BUILTIN_BYTELET: &str = include_str!("../../pets/bytelet/pet.json");
 
 /// (id, pet.json text). The built-in Bytelet is always listed unless the user saved their own copy.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_pets() -> Vec<(String, String)> {
     let mut out = Vec::new();
     if let Ok(rd) = fs::read_dir(data_dir().join("pets")) {
@@ -300,7 +331,7 @@ pub fn list_pets() -> Vec<(String, String)> {
     out
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_pet(id: String, json: String) -> Result<(), String> {
     let id = crate::hook::sanitize(&id);
     write_atomic(&data_dir().join("pets").join(id).join("pet.json"), &json)
@@ -320,23 +351,40 @@ pub fn set_pet_rect(state: tauri::State<'_, PetRect>, x: f64, y: f64, w: f64, h:
 
 // ---------- Claude Code hooks ----------
 
-#[tauri::command]
-pub fn hooks_installed() -> bool {
-    crate::install::is_installed(fs::read_to_string(settings_path()).ok().as_deref())
-}
-
 pub fn settings_path() -> PathBuf {
     home().join(".claude").join("settings.json")
 }
 
-pub fn install_hooks() -> Result<(), String> {
-    let path = settings_path();
-    let current = fs::read_to_string(&path).ok();
-    let exe = std::env::current_exe()
+/// Ok(None) only when settings.json doesn't exist. Any other read problem (permissions, not UTF-8…)
+/// is an error, so we never overwrite a file we couldn't read.
+pub fn read_settings(path: &Path) -> Result<Option<String>, String> {
+    match fs::read_to_string(path) {
+        Ok(s) => Ok(Some(s)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("can't read {}: {e}", path.display())),
+    }
+}
+
+fn exe_path() -> Result<String, String> {
+    Ok(std::env::current_exe()
         .map_err(|e| e.to_string())?
         .to_string_lossy()
-        .into_owned();
-    let merged = crate::install::merge(current.as_deref(), &exe)?;
+        .into_owned())
+}
+
+/// True only if our hooks are present AND point at this copy of the app.
+pub fn hooks_installed() -> Result<bool, String> {
+    let current = read_settings(&settings_path())?;
+    Ok(crate::install::is_installed(
+        current.as_deref(),
+        &exe_path()?,
+    ))
+}
+
+pub fn install_hooks() -> Result<(), String> {
+    let path = settings_path();
+    let current = read_settings(&path)?;
+    let merged = crate::install::merge(current.as_deref(), &exe_path()?)?;
     if let Some(c) = &current {
         write_atomic(&path.with_file_name("settings.json.codepet-backup"), c)?;
     }
@@ -345,7 +393,7 @@ pub fn install_hooks() -> Result<(), String> {
 
 pub fn uninstall_hooks() -> Result<(), String> {
     let path = settings_path();
-    let Ok(current) = fs::read_to_string(&path) else {
+    let Some(current) = read_settings(&path)? else {
         return Ok(());
     };
     let cleaned = crate::install::remove(&current)?;
@@ -356,7 +404,48 @@ pub fn uninstall_hooks() -> Result<(), String> {
     write_atomic(&path, &cleaned)
 }
 
+/// What happened at startup, pulled by the UI once it has loaded (events sent earlier are lost).
+pub struct StartupInfo {
+    pub windowed: bool,
+    pub hook_error: Mutex<Option<String>>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartupInfoOut {
+    windowed: bool,
+    hook_error: Option<String>,
+}
+
 #[tauri::command]
-pub fn connect_claude_code() -> Result<(), String> {
-    install_hooks()
+pub fn startup_info(state: tauri::State<'_, StartupInfo>) -> StartupInfoOut {
+    StartupInfoOut {
+        windowed: state.windowed,
+        hook_error: state.hook_error.lock().ok().and_then(|e| e.clone()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unseen_old_file_is_skipped_only_on_first_run() {
+        assert_eq!(start_offset(None, 500, FRESH_SECS + 1, true), 500);
+        assert_eq!(start_offset(None, 500, FRESH_SECS + 1, false), 0);
+        assert_eq!(start_offset(None, 500, 10, true), 0);
+        assert_eq!(start_offset(Some(200), 500, 0, false), 200);
+        assert_eq!(start_offset(Some(900), 500, 0, false), 0);
+    }
+
+    #[test]
+    fn unreadable_settings_is_an_error_not_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("settings.json");
+        assert_eq!(read_settings(&p).unwrap(), None);
+        fs::write(&p, [0xff, 0xfe, b'{', b'}']).unwrap();
+        assert!(read_settings(&p).is_err());
+        fs::write(&p, "{}").unwrap();
+        assert_eq!(read_settings(&p).unwrap().as_deref(), Some("{}"));
+    }
 }

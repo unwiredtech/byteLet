@@ -18,7 +18,7 @@ export const mock: Backend = {
   },
   ackOffsets: async () => {},
   readSessions: async (): Promise<SessionRecord[]> => [{ state: cycle[Math.floor(Date.now() / 6000) % cycle.length], updated: now() }],
-  gitEmail: async () => 'you@example.com',
+  startupInfo: async () => ({ windowed: true, hookError: null }),
   gitActivity: async () => [],
   runClaude: async () => { throw new Error('no claude in the browser preview'); },
   loadState: async () => store.get('state') ?? null,
